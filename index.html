@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Liftly – Fitness made simple, for everyone.</title>
+  <meta name="description" content="Liftly – Consistency made easy, because every rep counts." />
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Liftly">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <style>
+    :root { font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; line-height: 1.5; }
+    body { margin: 0; background:#fff; color:#111; }
+    header { position: sticky; top: 0; background:#fff; border-bottom:1px solid #eee; padding: 12px 16px; }
+    h1 { font-size: 1.25rem; margin: 0; }
+    main { padding: 16px; }
+    .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .stack { display: grid; gap: 8px; }
+    .card { border:1px solid #eee; border-radius: 12px; padding: 12px; }
+    button, input, select, textarea { font-size: 1.05rem; padding: 12px; border-radius: 10px; border:1px solid #ccc; }
+    button { background:#111; color:#fff; border: none; }
+    button.secondary { background:#f5f5f5; color:#111; border:1px solid #ddd; }
+    .list { display: grid; gap: 8px; }
+    .muted { color:#555; font-size:.95rem; }
+    .toolbar { display:flex; gap:8px; flex-wrap:wrap; }
+    .hidden { display:none !important; }
+    label { font-weight: 600; }
+    .sr-only { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
+    nav a { padding: 8px 12px; border-radius: 8px; text-decoration: none; border:1px solid #eee; }
+    nav a.active { background:#111; color:#fff; border-color:#111; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1 id="appTitle">Liftly</h1>
+    <p class="sr-only" id="appDesc">Fitness made simple, for everyone. Track workouts, exercises, and sets with full VoiceOver support.</p>
+  </header>
+  <div aria-live="polite" aria-atomic="true" class="sr-only" id="live"></div>
+  <main aria-describedby="appDesc">
+    <section id="route-workouts" class="stack" role="region" aria-labelledby="workoutsHeading">
+      <h2 id="workoutsHeading">Workouts</h2>
+      <div class="toolbar" role="toolbar" aria-label="Workouts actions">
+        <button id="btnNewWorkout" aria-describedby="hintNewWorkout">New Workout</button>
+        <span id="hintNewWorkout" class="sr-only">Create a new workout for today. Focus will move to the title field.</span>
+        <button class="secondary" id="btnImport">Import Backup</button>
+        <button class="secondary" id="btnExport">Export Backup</button>
+      </div>
+      <div id="workoutList" class="list" aria-label="Saved workouts"></div>
+      <details class="card">
+        <summary>Tips for VoiceOver</summary>
+        <ul>
+          <li>Use rotor to navigate by headings.</li>
+          <li>Each list item has Edit and Delete buttons.</li>
+        </ul>
+      </details>
+    </section>
+    <section id="route-workout-detail" class="hidden stack" role="region" aria-labelledby="workoutTitleLabel">
+      <div class="card stack">
+        <label for="workoutTitle" id="workoutTitleLabel">Workout title</label>
+        <input id="workoutTitle" type="text" inputmode="text" aria-describedby="workoutDateHelp">
+        <div id="workoutDateHelp" class="muted"></div>
+        <div class="toolbar" role="toolbar" aria-label="Workout actions">
+          <button id="btnAddExercise">Add Exercise</button>
+          <button class="secondary" id="btnBackToWorkouts">Back to Workouts</button>
+        </div>
+      </div>
+      <div class="stack">
+        <h3>Exercises</h3>
+        <div id="exerciseList" class="list" aria-label="Exercises list"></div>
+      </div>
+    </section>
+    <section id="route-exercise-detail" class="hidden stack" role="region" aria-labelledby="exerciseTitleLabel">
+      <div class="card stack">
+        <label for="exerciseTitle" id="exerciseTitleLabel">Exercise name</label>
+        <input id="exerciseTitle" type="text" inputmode="text" aria-describedby="exerciseNotesHelp">
+        <label for="exerciseNotes">Notes (optional)</label>
+        <textarea id="exerciseNotes" rows="2"></textarea>
+        <div class="toolbar" role="toolbar" aria-label="Exercise actions">
+          <button id="btnBackToWorkout">Back to Workout</button>
+        </div>
+      </div>
+      <div class="card stack" aria-label="Log set">
+        <h3>Log Set</h3>
+        <div class="row">
+          <label class="sr-only" for="setWeight">Weight (pounds)</label>
+          <input id="setWeight" type="number" inputmode="decimal" placeholder="Weight" aria-label="Weight in pounds">
+          <label class="sr-only" for="setReps">Repetitions</label>
+          <input id="setReps" type="number" inputmode="numeric" placeholder="Reps" aria-label="Repetitions">
+          <label class="sr-only" for="setRpe">R P E</label>
+          <input id="setRpe" type="number" inputmode="decimal" placeholder="RPE" aria-label="Rate of perceived exertion from one to ten" value="7">
+        </div>
+        <button id="btnAddSet">Add Set</button>
+      </div>
+      <div class="stack">
+        <h3>History</h3>
+        <div id="setHistory" class="list" aria-label="Set history"></div>
+      </div>
+    </section>
+  </main>
+  <script>
+    const storeKey = 'liftlyDataV1';
+    const $ = sel => document.querySelector(sel);
+    const $$ = sel => Array.from(document.querySelectorAll(sel));
+    const nanoid = () => Math.random().toString(36).slice(2) + Date.now().toString(36);
+    let db = load();
+    function load(){ try { return JSON.parse(localStorage.getItem(storeKey)) || { workouts: [] }; } catch { return { workouts: [] }; } }
+    function save(){ localStorage.setItem(storeKey, JSON.stringify(db)); }
+    function announce(msg){ const live = $('#live'); live.textContent = ''; setTimeout(()=>{ live.textContent = msg; }, 20); }
+    const routes = { workouts: $('#route-workouts'), workout: $('#route-workout-detail'), exercise: $('#route-exercise-detail') };
+    function show(route){ Object.values(routes).forEach(el=>el.classList.add('hidden')); route.classList.remove('hidden'); route.setAttribute('tabindex','-1'); route.focus({ preventScroll:false }); }
+    const listWorkouts = () => {
+      const list = $('#workoutList'); list.innerHTML = '';
+      if(db.workouts.length === 0){
+        const empty = document.createElement('p'); empty.className = 'muted'; empty.textContent = 'No workouts yet. Use New Workout to create your first.'; list.appendChild(empty); return;
+      }
+      db.workouts.sort((a,b)=>b.date - a.date).forEach(w => {
+        const card = document.createElement('div'); card.className = 'card stack';
+        const title = document.createElement('div'); title.innerHTML = `<strong>${w.title}</strong>`;
+        const date = document.createElement('div'); date.className = 'muted'; date.textContent = new Date(w.date).toLocaleString([], { dateStyle:'medium', timeStyle: undefined });
+        const actions = document.createElement('div'); actions.className = 'toolbar';
+        const openBtn = document.createElement('button'); openBtn.textContent = 'Open'; openBtn.onclick = ()=> openWorkout(w.id);
+        const editBtn = document.createElement('button'); editBtn.className = 'secondary'; editBtn.textContent = 'Rename'; editBtn.onclick = ()=> renameWorkout(w.id);
+        const delBtn = document.createElement('button'); delBtn.className = 'secondary'; delBtn.textContent = 'Delete'; delBtn.onclick = ()=> deleteWorkout(w.id);
+        actions.append(openBtn, editBtn, delBtn);
+        card.append(title, date, actions);
+        card.setAttribute('role','group'); card.setAttribute('aria-label', `${w.title}, ${new Date(w.date).toDateString()}.`);
+        list.appendChild(card);
+      });
+    };
+    $('#btnNewWorkout').addEventListener('click', ()=>{
+      const title = prompt('Workout title', 'Workout'); if(title===null) return;
+      const w = { id: nanoid(), title: (title||'Workout').trim() || 'Workout', date: Date.now(), exercises: [] };
+      db.workouts.push(w); save(); listWorkouts(); announce(`Workout created: ${w.title}.`);
+    });
+    function openWorkout(id){ const w = db.workouts.find(x=>x.id===id); if(!w) return; current.workoutId = id; renderWorkoutDetail(w); show(routes.workout); setTimeout(()=> $('#workoutTitle').focus(), 0); }
+    function renameWorkout(id){ const w = db.workouts.find(x=>x.id===id); if(!w) return; const nv = prompt('Rename workout', w.title); if(nv===null) return; w.title = (nv||'Workout').trim() || 'Workout'; save(); listWorkouts(); announce('Workout renamed.'); }
+    function deleteWorkout(id){ if(!confirm('Delete this workout?')) return; db.workouts = db.workouts.filter(x=>x.id!==id); save(); listWorkouts(); announce('Workout deleted.'); }
+    const current = { workoutId: null, exerciseId: null };
+    function renderWorkoutDetail(w){
+      $('#workoutTitle').value = w.title;
+      $('#workoutDateHelp').textContent = new Date(w.date).toLocaleString([], { dateStyle:'full' });
+      const list = $('#exerciseList'); list.innerHTML = '';
+      if(!w.exercises.length){ const p = document.createElement('p'); p.className='muted'; p.textContent='No exercises yet.'; list.appendChild(p); }
+      w.exercises.forEach(ex => {
+        const card = document.createElement('div'); card.className='card stack';
+        const name = document.createElement('div'); name.innerHTML = `<strong>${ex.name}</strong>`;
+        const sub = document.createElement('div'); sub.className='muted'; sub.textContent = `${ex.sets.length} sets logged.`;
+        const actions = document.createElement('div'); actions.className='toolbar';
+        const openBtn = document.createElement('button'); openBtn.textContent='Open'; openBtn.onclick=()=> openExercise(ex.id);
+        const renameBtn = document.createElement('button'); renameBtn.className='secondary'; renameBtn.textContent='Rename'; renameBtn.onclick=()=> renameExercise(ex.id);
+        const delBtn = document.createElement('button'); delBtn.className='secondary'; delBtn.textContent='Delete'; delBtn.onclick=()=> deleteExercise(ex.id);
+        actions.append(openBtn, renameBtn, delBtn);
+        card.append(name, sub, actions);
+        card.setAttribute('role','group');
+        card.setAttribute('aria-label', `${ex.name}. ${ex.sets.length} sets logged.`);
+        list.appendChild(card);
+      });
+    }
+    $('#workoutTitle').addEventListener('change', (e)=>{
+      const w = db.workouts.find(x=>x.id===current.workoutId); if(!w) return;
+      w.title = e.target.value.trim() || 'Workout'; save(); announce('Workout title updated.');
+    });
+    $('#btnAddExercise').addEventListener('click', ()=>{
+      const name = prompt('Exercise name', 'Bench Press'); if(name===null) return;
+      const w = db.workouts.find(x=>x.id===current.workoutId); if(!w) return;
+      const ex = { id: nanoid(), name: (name||'Exercise').trim() || 'Exercise', notes: '', sets: [] };
+      w.exercises.push(ex); save(); renderWorkoutDetail(w); announce(`Exercise added: ${ex.name}.`);
+    });
+    $('#btnBackToWorkouts').addEventListener('click', ()=>{ show(routes.workouts); listWorkouts(); announce('Back to workouts.'); });
+    function openExercise(exId){ current.exerciseId = exId; const w = getW(); const ex = getE(); if(!ex) return; renderExerciseDetail(ex); show(routes.exercise); setTimeout(()=>$('#exerciseTitle').focus(),0); }
+    function renameExercise(exId){ const w = getW(); const ex = w.exercises.find(e=>e.id===exId); if(!ex) return; const nv = prompt('Rename exercise', ex.name); if(nv===null) return; ex.name = (nv||'Exercise').trim()||'Exercise'; save(); renderWorkoutDetail(w); announce('Exercise renamed.'); }
+    function deleteExercise(exId){ if(!confirm('Delete this exercise?')) return; const w = getW(); w.exercises = w.exercises.filter(e=>e.id!==exId); save(); renderWorkoutDetail(w); announce('Exercise deleted.'); }
+    function getW(){ return db.workouts.find(x=>x.id===current.workoutId); }
+    function getE(){ const w=getW(); return w? w.exercises.find(e=>e.id===current.exerciseId): null; }
+    function renderExerciseDetail(ex){
+      $('#exerciseTitle').value = ex.name;
+      $('#exerciseNotes').value = ex.notes || '';
+      renderSetHistory(ex);
+    }
+    $('#exerciseTitle').addEventListener('change', (e)=>{ const ex=getE(); if(!ex) return; ex.name = e.target.value.trim()||'Exercise'; save(); announce('Exercise name updated.'); });
+    $('#exerciseNotes').addEventListener('change', (e)=>{ const ex=getE(); if(!ex) return; ex.notes = e.target.value; save(); announce('Notes updated.'); });
+    $('#btnBackToWorkout').addEventListener('click', ()=>{ const w=getW(); renderWorkoutDetail(w); show(routes.workout); announce('Back to workout.'); });
+    $('#btnAddSet').addEventListener('click', ()=>{
+      const ex = getE(); if(!ex) return;
+      const weight = Number($('#setWeight').value || '0');
+      const reps = parseInt($('#setReps').value || '0', 10);
+      const rpe = Number($('#setRpe').value || '7');
+      if(!reps || reps < 0){ announce('Please enter repetitions.'); $('#setReps').focus(); return; }
+      const set = { id: nanoid(), weight, reps, rpe, at: Date.now() };
+      ex.sets.unshift(set); save(); renderSetHistory(ex);
+      $('#setWeight').value=''; $('#setReps').value=''; $('#setRpe').value='7';
+      announce(`Set added: ${Math.round(weight)} pounds for ${reps} reps. R P E ${rpe}.`);
+    });
+    function renderSetHistory(ex){
+      const list = $('#setHistory'); list.innerHTML='';
+      if(!ex.sets.length){ const p=document.createElement('p'); p.className='muted'; p.textContent='No sets yet.'; list.appendChild(p); return; }
+      ex.sets.forEach(s=>{
+        const card=document.createElement('div'); card.className='card stack';
+        const row=document.createElement('div'); row.innerHTML = `<strong>${Math.round(s.weight)} lb × ${s.reps} reps</strong>, RPE ${s.rpe}`;
+        const when=document.createElement('div'); when.className='muted'; when.textContent = new Date(s.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+        const actions=document.createElement('div'); actions.className='toolbar';
+        const del=document.createElement('button'); del.className='secondary'; del.textContent='Delete'; del.onclick=()=>{ if(!confirm('Delete set?')) return; ex.sets = ex.sets.filter(x=>x.id!==s.id); save(); renderSetHistory(ex); announce('Set deleted.'); };
+        actions.append(del); card.append(row, when, actions);
+        card.setAttribute('role','group'); card.setAttribute('aria-label', `${Math.round(s.weight)} pounds for ${s.reps} reps. R P E ${s.rpe}. Logged at ${when.textContent}.`);
+        list.appendChild(card);
+      });
+    }
+    $('#btnExport').addEventListener('click', ()=>{
+      const blob = new Blob([JSON.stringify(db, null, 2)], {type: 'application/json'});
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a'); a.href = url; a.download = 'liftly-backup.json'; a.click(); URL.revokeObjectURL(url);
+      announce('Backup exported.');
+    });
+    $('#btnImport').addEventListener('click', ()=>{
+      const inp = document.createElement('input'); inp.type='file'; inp.accept='application/json';
+      inp.onchange = () => { const file = inp.files[0]; if(!file) return; const r = new FileReader(); r.onload = () => { try { db = JSON.parse(r.result); save(); listWorkouts(); announce('Backup imported.'); } catch { alert('Invalid backup file.'); } }; r.readAsText(file); };
+      inp.click();
+    });
+    if('serviceWorker' in navigator){ navigator.serviceWorker.register('sw.js').catch(()=>{}); }
+    listWorkouts(); show(routes.workouts);
+  </script>
+</body>
+</html>
